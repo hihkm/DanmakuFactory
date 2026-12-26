@@ -3383,6 +3383,55 @@ char *getActionStr(char *dstBuff, int shiftX, int shiftY, int startPosX, int sta
 }
 
 /*
+ * 统计 SC 正文行数。写出时按相同的断点分段输出，避免插入换行后截短原文。
+ */
+static int layoutScText(FILE *filePtr, const char *text, int fontSize, int width)
+{
+    const char *start = text;
+    int lineNum = 1;
+    int charCount = 0;
+    int radius = fontSize / 2;
+
+    for (const char *p = text; *p != '\0'; p++)
+    {
+        /* WrapStyle 2 下已有的 ASS 换行也占一行，保留原标记。 */
+        BOOL assBreak = *p == '\\' && (p[1] == 'N' || p[1] == 'n');
+        BOOL lineBreak = *p == '\r' || *p == '\n';
+        if (!lineBreak && !assBreak)
+        {
+            /* 沿用原有宽度估算，只在 UTF-8 字符开头折行。 */
+            if (((unsigned char)*p & 0xC0) == 0x80)
+            {
+                continue;
+            }
+            charCount++;
+            if (charCount * fontSize / SCBOX_TXT_LEN_COMPENSATION + radius / 2.0 <= width)
+            {
+                continue;
+            }
+        }
+
+        if (filePtr != NULL)
+        {
+            fwrite(start, 1, p - start, filePtr);
+            fputs(assBreak && p[1] == 'n' ? "\\n" : "\\N", filePtr);
+        }
+        if (assBreak || (*p == '\r' && p[1] == '\n'))
+        {
+            p++;
+        }
+        start = lineBreak || assBreak ? p + 1 : p;
+        lineNum++;
+        charCount = 0;
+    }
+    if (filePtr != NULL)
+    {
+        fputs(start, filePtr);
+    }
+    return lineNum;
+}
+
+/*
  * 获取消息高度
  */
 int getMsgBoxHeight(DANMAKU *message, int fontSize, int width)
@@ -3395,31 +3444,7 @@ int getMsgBoxHeight(DANMAKU *message, int fontSize, int width)
     }
     else if (message->type == MSG_SUPER_CHAT)
     {
-        int lineNum = 1;
-        int charCount = 0;
-        unsigned char *textPtr = message->text;
-
-        while (*textPtr != '\0')
-        {
-            /* 一个字符的开头 */
-            if (*textPtr >= 0xC0)
-            {
-                charCount++;
-            }
-            else if (*textPtr < 0x80)
-            {
-                charCount++;
-            }
-
-            if (charCount * fontSize / SCBOX_TXT_LEN_COMPENSATION + radius / 2.0 > width)
-            {
-                lineNum++;
-                charCount = 0;
-            }
-
-            textPtr++;
-        }
-
+        int lineNum = layoutScText(NULL, message->text, fontSize, width);
         int topBoxHeight = fontSize + fontSize * (4.0 / 5.0) + radius / 2.0;
         int btmBoxHeight = lineNum * fontSize + radius / 2;
         boxHeight = topBoxHeight + btmBoxHeight;
@@ -3454,45 +3479,7 @@ int printMessage(FILE *filePtr, int startPosX, int startPosY, int endPosX, int e
     }
     else if (message->type == MSG_SUPER_CHAT)
     {
-        unsigned char scMsgStr[MAX_TEXT_LENGTH];
-        unsigned char *srcStrPtr, *resStrPtr;
-        srcStrPtr = message->text;
-        resStrPtr = scMsgStr;
-
-        /* 文本消息加入换行符 */
-        int lineNum = 1;
-        int charCount = 0;
-        while (*srcStrPtr != '\0' && resStrPtr - scMsgStr < MAX_TEXT_LENGTH)
-        {
-            /* 一个字符的开头 */
-            if (*srcStrPtr >= 0xC0)
-            {
-                charCount++;
-            }
-            else if (*srcStrPtr < 0x80)
-            {
-                charCount++;
-            }
-
-            if (charCount * fontSize / SCBOX_TXT_LEN_COMPENSATION + radius / 2.0 > width)
-            { /* 填入换行符 */
-                *resStrPtr = '\\';
-                resStrPtr++;
-                *resStrPtr = 'N';
-                resStrPtr++;
-
-                lineNum++;
-                charCount = 0;
-            }
-
-            *resStrPtr = *srcStrPtr;
-
-            srcStrPtr++;
-            resStrPtr++;
-        }
-
-        *resStrPtr = '\0';
-
+        int lineNum = layoutScText(NULL, message->text, fontSize, width);
         int topBoxHeight = fontSize + fontSize * (4.0 / 5.0) + radius / 2.0;
         int btmBoxHeight = lineNum * fontSize + radius / 2;
 
@@ -3618,12 +3605,9 @@ int printMessage(FILE *filePtr, int startPosX, int startPosY, int endPosX, int e
         fprintf(filePtr, "\nDialogue: 1,");
         printTime(filePtr, startTime, ",");
         printTime(filePtr, endTime, ",");
-        fprintf(
-            filePtr, "MSG,,0000,0000,0000,,{%s%s\\c&HFFFFFF\\bord0\\shad0}%s",
-            getActionStr(actionStr, radius / 2, topBoxHeight, startPosX, startPosY, endPosX, endPosY), /* 移动指令 */
-            effect,  /* 补充特效 */
-            scMsgStr /* SC内容 */
-        );
+        fprintf(filePtr, "MSG,,0000,0000,0000,,{%s%s\\c&HFFFFFF\\bord0\\shad0}",
+                getActionStr(actionStr, radius / 2, topBoxHeight, startPosX, startPosY, endPosX, endPosY), effect);
+        layoutScText(filePtr, message->text, fontSize, width);
     }
     else if (message->type == MSG_GUARD)
     {

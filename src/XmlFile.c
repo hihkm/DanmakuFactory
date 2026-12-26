@@ -105,8 +105,15 @@ int readXml(const char *const ipFile, DANMAKU **head, const char *mode, const fl
         status->isDone = FALSE;
     }
 
-    /* 打开文件 */
-    if ((ipF = utf8_fopen(ipFile, "r")) == NULL)
+    /* Windows 文本流已把 CRLF 转成 LF，剩下的 CR 都是独立换行。 */
+#ifdef _WIN32
+    const char *readMode = "rt";
+    const BOOL crlfTranslated = TRUE;
+#else
+    const char *readMode = "rb";
+    const BOOL crlfTranslated = FALSE;
+#endif
+    if ((ipF = utf8_fopen(ipFile, readMode)) == NULL)
     {
         return 1; /* 文件打开失败 */
     }
@@ -414,10 +421,10 @@ int readXml(const char *const ipFile, DANMAKU **head, const char *mode, const fl
         if (messageType == UNKNOW_TYPE_DANMAKU || messageType == MSG_SUPER_CHAT)
         {
             /* 读取普通弹幕 或 SC 的文本部分 */
+            BOOL skipLF = FALSE;
             cnt = 0;
             while ((ch = fgetc(ipF)) != '<' && cnt < MAX_TEXT_LENGTH - 1)
             {
-                tempText[cnt] = ch;
                 if (feof(ipF))
                 {
                     break;
@@ -427,7 +434,15 @@ int readXml(const char *const ipFile, DANMAKU **head, const char *mode, const fl
                     errorExit(ipF, *head, tailNode);
                     return 4; /* 读文件发生错误 */
                 }
-                cnt++;
+                /* SC 在计入长度前统一行尾。只在原始字节流中跳过紧跟 CR 的一个 LF。 */
+                if (skipLF && ch == '\n')
+                {
+                    skipLF = FALSE;
+                    continue;
+                }
+                BOOL scCR = messageType == MSG_SUPER_CHAT && ch == '\r';
+                skipLF = scCR && !crlfTranslated;
+                tempText[cnt++] = scCR ? '\n' : ch;
             }
             tempText[cnt] = '\0';
 
