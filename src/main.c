@@ -1398,6 +1398,21 @@ int main(int argc, char **argv)
 
     if (!strcmp("ass", outfile.template))
     {
+        /* sortList 从第二条开始检查有序性，可能只剩首条错位。
+         * 仅在显示次数时将它插回有序的后段，让判重和计数共用同一时间序列。 */
+        if (config.showRepeatCount && (config.blockmode & BLK_REPEAT) && danmakuPool != NULL &&
+            danmakuPool->next != NULL && danmakuPool->time > danmakuPool->next->time)
+        {
+            DANMAKU *first = danmakuPool;
+            danmakuPool = first->next;
+            DANMAKU *prev = danmakuPool;
+            while (prev->next != NULL && prev->next->time < first->time)
+            {
+                prev = prev->next;
+            }
+            first->next = prev->next;
+            prev->next = first;
+        }
         returnValue = writeAss(outfile.fileName, danmakuPool, config, NULL, NULL);
         /* 解析百位 */
         switch (returnValue / 100)

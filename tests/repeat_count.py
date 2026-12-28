@@ -18,13 +18,18 @@ class RepeatCount(TestCase):
         # 程序会自动读取可执行文件旁的配置，用隔离副本检查出厂默认值。
         self.cli = shutil.copy2(cli, self.cwd)
 
-    def convert(self, name, rows, *options):
-        doc = ET.Element('i')
-        for time, mode, text in rows:
-            ET.SubElement(doc, 'd', p=f'{time},{mode},25,16777215,0,0,a,1').text = text
-        ET.ElementTree(doc).write(self.cwd / 'in.xml', encoding='utf-8', xml_declaration=True)
+    def convert(self, name, rows, *options, second=None):
+        inputs = []
+        for group in (rows, second):
+            if group is None:
+                continue
+            doc = ET.Element('i')
+            for time, mode, text in group:
+                ET.SubElement(doc, 'd', p=f'{time},{mode},25,16777215,0,0,a,1').text = text
+            inputs.append(f'in{len(inputs)}.xml')
+            ET.ElementTree(doc).write(self.cwd / inputs[-1], encoding='utf-8', xml_declaration=True)
         output = name + '.ass'
-        subprocess.run([self.cli, '-o', output, '-i', 'in.xml', '-s', '12', '-f', '5', *options],
+        subprocess.run([self.cli, '-o', output, '-i', *inputs, '-s', '12', '-f', '5', *options],
                        cwd=self.cwd, check=True, capture_output=True, timeout=15)
         lines = (self.cwd / output).read_text(encoding='utf-8-sig').splitlines()
         return [line.split(',', 9) for line in lines if line.startswith(('Dialogue:', 'Comment:'))]
@@ -42,6 +47,23 @@ class RepeatCount(TestCase):
         # 手写同样的正文，滚动轨迹和占用的行也应相同。
         literal = [(0, 1, '好耶 ×3'), (3, 1, '别的'), (12, 1, '好耶')]
         self.assertEqual(shown, self.convert('literal', literal))
+
+    def test_first_pair_out_of_order(self):
+        for mode, end in ((1, 12), (5, 5)):
+            first = [(t, mode, '好耶') for t in (0, 1, 2)]
+            boundary = [(end, mode, '好耶')]
+            for save in ('true', 'false'):
+                options = ('-b', 'REPEAT', '--showrepeatcount', 'true', '--saveblocked', save)
+                expected = [('Dialogue', '0:00:00.00', r'好耶\h×3')]
+                if save == 'true':
+                    expected += [('Comment', f'0:00:0{t}.00', '好耶') for t in (1, 2)]
+                expected.append(('Dialogue', f'0:00:{end:02d}.00', '好耶'))
+                for name, rows, second in (('ordered', first, boundary), ('reversed', boundary, first),
+                                           ('single', boundary + first, None)):
+                    with self.subTest(mode=mode, save=save, order=name):
+                        events = self.convert(f'{mode}-{save}-{name}', rows, *options, second=second)
+                        self.assertEqual([(e[0].split(':')[0], e[1], e[9].split('}')[-1]) for e in events],
+                                         expected)
 
     def test_opt_in(self):
         rows = [(0, 1, 'A'), (1, 1, 'A')]
