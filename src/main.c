@@ -87,6 +87,7 @@ static CONFIG defaultConfig = {
     0,     /* 统计模式 */
     NULL,  /* 弹幕黑名单 */
     FALSE, /* 弹幕黑名单是否启用正则表达式匹配 */
+    FALSE, /* 同屏去重时显示普通弹幕总条数 */
 };
 
 int main(int argc, char **argv)
@@ -751,6 +752,16 @@ int main(int argc, char **argv)
 
                 argCnt += 2;
             }
+            else if (!strcmp("--showrepeatcount", argv[argCnt]))
+            {
+                BOOL returnValue = getArgValBool(argc, argv, argCnt, "ShowRepeatCount");
+                if (returnValue == BOOL_UNDETERMINED)
+                {
+                    return 0;
+                }
+                config.showRepeatCount = returnValue;
+                argCnt += 2;
+            }
             else if (!(strcmp("--showusernames", argv[argCnt])))
             { /* 是否显示用户名 */
                 BOOL returnValue = getArgValBool(argc, argv, argCnt, "showUsernames");
@@ -1387,6 +1398,21 @@ int main(int argc, char **argv)
 
     if (!strcmp("ass", outfile.template))
     {
+        /* sortList 从第二条开始检查有序性，可能只剩首条错位。
+         * 仅在显示次数时将它插回有序的后段，让判重和计数共用同一时间序列。 */
+        if (config.showRepeatCount && (config.blockmode & BLK_REPEAT) && danmakuPool != NULL &&
+            danmakuPool->next != NULL && danmakuPool->time > danmakuPool->next->time)
+        {
+            DANMAKU *first = danmakuPool;
+            danmakuPool = first->next;
+            DANMAKU *prev = danmakuPool;
+            while (prev->next != NULL && prev->next->time < first->time)
+            {
+                prev = prev->next;
+            }
+            first->next = prev->next;
+            prev->next = first;
+        }
         returnValue = writeAss(outfile.fileName, danmakuPool, config, NULL, NULL);
         /* 解析百位 */
         switch (returnValue / 100)
@@ -1547,6 +1573,8 @@ void printHelpInfo()
            "\n--saveblocked       Specify whether remain the blocked message or not."
            "\n                    If FALSE, the masked message will not remain in the ASS output file."
            "\n                    Available value: TRUE (default), FALSE"
+           "\n--showrepeatcount   Show the group total on the first ordinary ASS danmaku with -b REPEAT."
+           "\n                    Available value: TRUE, FALSE (default)"
            "\n--showusernames     Specify whether show usernames or not."
            "\n                    Available value: TRUE, FALSE (default)"
            "\n--showmsgbox        Specify whether show message box or not."

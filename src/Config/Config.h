@@ -79,6 +79,7 @@ extern "C"
         int statmode;               /* 统计模式 */
         char **blocklist;           /* 弹幕黑名单文件，文件内以换行分隔 */
         BOOL blocklistRegexEnabled; /* 黑名单是否启用正则表达式匹配 */
+        BOOL showRepeatCount;       /* 同屏去重时显示普通弹幕总条数 */
     };
 
     typedef struct Coordinate COORDIN;

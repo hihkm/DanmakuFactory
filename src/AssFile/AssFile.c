@@ -1823,6 +1823,30 @@ static void writeAliveMessage(FILE *opF, COORDIN *resolution, COORDIN *msgBoxPos
     }
 }
 
+/* 输入已按时间排序并取整。重复判定先于密度限制，只统计首条消失前仍可参与去重的普通弹幕。 */
+static size_t countRepeats(const DANMAKU *first, int endTime)
+{
+    size_t count = 1;
+    for (const DANMAKU *next = first->next; next != NULL && next->time < endTime; next = next->next)
+    {
+        if (next->type > 0 && IS_NORMAL(next) && !strcmp(first->text, next->text))
+        {
+            count++;
+        }
+    }
+    return count;
+}
+
+/* 排版时仍可能因没有空行而被屏蔽，注释始终使用原文。 */
+static void writeNormalText(FILE *opF, const DANMAKU *now, char *displayText, BOOL showRepeatCount)
+{
+    /* 开启计数后，给后缀、回读的长正文及转义留出空间。两个字节的 \N 最多扩展为五个字节。 */
+    char escapedText[3 * ASS_MAX_LINE_LEN + 32];
+    assEscape(escapedText, now->type > 0 ? displayText : now->text,
+              showRepeatCount ? sizeof(escapedText) : MAX_TEXT_LENGTH, ASS_ESCAPE);
+    fprintf(opF, "%s", escapedText);
+}
+
 /*
  * 将弹幕池写到ass文件
  * 参数：
@@ -1848,6 +1872,7 @@ int writeAssDanmakuPart(FILE *opF, DANMAKU *head, CONFIG config, STATUS *const s
     const int topMargin = config.topMargin;
     const int bottomMargin = config.bottomMargin;
     const int blockMode = config.blockmode;
+    const BOOL showRepeatCount = config.showRepeatCount && (blockMode & BLK_REPEAT);
     const BOOL saveBlockedPart = config.saveBlockedPart;
     const BOOL showMsgBox = config.showMsgBox;
     const BOOL showUserName = config.showUserNames;
@@ -2053,8 +2078,25 @@ int writeAssDanmakuPart(FILE *opF, DANMAKU *head, CONFIG config, STATUS *const s
             textLen = getStrLen((unsigned char *)(now->user->name), fontSize, now->fontSize, fontName);
         }
 
+        /* 排版前就需要知道总宽度。保留原文供后续同屏比较，不能把后缀写回链表。 */
+        char countedText[ASS_MAX_LINE_LEN + 32];
+        char *displayText = now->text;
+        if (showRepeatCount && now->type > 0 && IS_NORMAL(now))
+        {
+            size_t count = countRepeats(now, getEndTime(now, rollTime, holdTime));
+            if (count > 1)
+            {
+                /* UTF-8 乘号 ×，避免依赖编译器的执行字符集。 */
+                int len = snprintf(countedText, sizeof(countedText), "%s \xC3\x97%zu", now->text, count);
+                if (len > 0 && (size_t)len < sizeof(countedText))
+                {
+                    displayText = countedText;
+                }
+            }
+        }
+
         /* 计算弹幕内容长度 */
-        textLen += getStrLen((unsigned char *)(now->text), fontSize, now->fontSize, fontName);
+        textLen += getStrLen((unsigned char *)displayText, fontSize, now->fontSize, fontName);
         textHei = getStrHei((unsigned char *)(now->text), fontSize, now->fontSize, fontName);
         rollLineHeight = holdLineHeight = textHei + lineSpacing;
         if (rollLineHeight <= 0)
@@ -2073,18 +2115,6 @@ int writeAssDanmakuPart(FILE *opF, DANMAKU *head, CONFIG config, STATUS *const s
         {
             holdLineHeight = holdResY;
         }
-
-        /* 特殊字符替换 */
-        char escapedText[MAX_TEXT_LENGTH];
-        if (IS_SPECIAL(now))
-        {
-            strcpy(escapedText, now->text);
-        }
-        else
-        {
-            assEscape(escapedText, now->text, MAX_TEXT_LENGTH, ASS_ESCAPE);
-        }
-        // strSafeCopy(escapedText, now->text, MAX_TEXT_LENGTH);
 
         /* 弹幕按类型解析 */
         if (IS_R2L(now))
@@ -2163,7 +2193,7 @@ int writeAssDanmakuPart(FILE *opF, DANMAKU *head, CONFIG config, STATUS *const s
                 fprintf(opF, "{\\c&H%s}", toHexColor(now->color, hexColor));
             }
 
-            fprintf(opF, "%s", escapedText);
+            writeNormalText(opF, now, displayText, showRepeatCount);
         }
         else if (IS_L2R(now)) /* 左右弹幕 */
         {
@@ -2237,7 +2267,7 @@ int writeAssDanmakuPart(FILE *opF, DANMAKU *head, CONFIG config, STATUS *const s
                 fprintf(opF, "{\\c&H%s}", toHexColor(now->color, hexColor));
             }
 
-            fprintf(opF, "%s", escapedText);
+            writeNormalText(opF, now, displayText, showRepeatCount);
         }
         else if (IS_TOP(now)) /* 顶端弹幕 */
         {
@@ -2304,7 +2334,7 @@ int writeAssDanmakuPart(FILE *opF, DANMAKU *head, CONFIG config, STATUS *const s
                 fprintf(opF, "{\\c&H%s}", toHexColor(now->color, hexColor));
             }
 
-            fprintf(opF, "%s", escapedText);
+            writeNormalText(opF, now, displayText, showRepeatCount);
         }
         else if (IS_BTM(now)) /* 底端弹幕 */
         {
@@ -2372,7 +2402,7 @@ int writeAssDanmakuPart(FILE *opF, DANMAKU *head, CONFIG config, STATUS *const s
                 fprintf(opF, "{\\c&H%s}", toHexColor(now->color, hexColor));
             }
 
-            fprintf(opF, "%s", escapedText);
+            writeNormalText(opF, now, displayText, showRepeatCount);
         }
         else if (IS_SPECIAL(now)) /* 特殊弹幕 */
         {
@@ -2476,7 +2506,7 @@ int writeAssDanmakuPart(FILE *opF, DANMAKU *head, CONFIG config, STATUS *const s
                 fprintf(opF, "\\fn%s", now->special->fontName);
             }
 
-            fprintf(opF, "}%s", escapedText);
+            fprintf(opF, "}%s", now->text);
         }
         else if (now->type == 8) /* 代码弹幕 */
         {

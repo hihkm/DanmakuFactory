@@ -32,6 +32,7 @@ DanmakuFactory -o [输出文件格式] <输出文件名> -i [输入文件1模板
 | -b, --blockmode    | 设置按类型屏蔽                                                                                                                                                       | 要屏蔽的弹幕类型名称，用-连接<br />L2R, R2L, TOP, BOTTOM, SPECIAL, COLOR, REPEAT |                   | -b L2R-TOP-BOTTOM                                            |
 | --statmode         | 设置统计模式                                                                                                                                                         | 要显示的统计图型名称，用-连接<br /> TABLE, HISTOGRAM                             |                   | --statmode TABLE, HISTOGRAM                                  |
 | --saveblocked      | 是否保存屏蔽部分                                                                                                                                                     | true / false                                                                     | true              |                                                              |
+| --showrepeatcount  | 导出 ASS 时在同屏去重后的普通弹幕末尾显示总条数，需配合 REPEAT 使用                                                                                                  | true / false                                                                     | false             | -b REPEAT --showrepeatcount true                              |
 | --showusernames    | 是否显示用户名（如有）                                                                                                                                               | true / false                                                                     | false             | --showusernames true                                         |
 | --showmsgbox       | 是否显示礼物框                                                                                                                                                       | true / false                                                                     | true              | --showmsgbox true                                            |
 | --msgboxsize       | 礼物框尺寸                                                                                                                                                           | 两个大于 0 的整数                                                                | 500x1080          | --msgboxsize 400x1000                                        |
@@ -46,3 +47,17 @@ DanmakuFactory -o [输出文件格式] <输出文件名> -i [输入文件1模板
 | --save             | 在当前目录下将最终的配置信息保存成文件                                                                                                                               |                                                                                  |                   | --save                                                       |
 | --ignore-warnings  | 忽略诸如“是否覆盖文件”的警告                                                                                                                                         |                                                                                  |                   | --ignore-warnings                                            |
 | --force            | 强制覆盖输出文件                                                                                                                                                     |                                                                                  |                   | --force                                                      |
+
+### 显示同屏重复次数
+
+```shell
+DanmakuFactory -o out.ass -i input.xml -s 12 -b REPEAT --showrepeatcount true
+```
+
+例如在第 0、1、2 秒各发一条滚动弹幕「好耶」，第 0 秒起就会显示「好耶 ×3」。恰好在第 12 秒再发「好耶」会另起一组。单条不显示次数。固定弹幕以 `-f` 指定的时长为准。
+
+开启计数后，判重和计数都按弹幕时间分组。即使先读入第 12 秒的弹幕，再读入第 0、1、2 秒的弹幕，仍会在第 0 秒显示「好耶 ×3」，第 12 秒显示「好耶」。
+
+次数包含首条和因同屏同文而折叠的普通弹幕。`--saveblocked` 决定是否把折叠的弹幕原文保留为注释，不影响次数。也可在配置文件中设置 `"showRepeatCount": true`。
+
+后缀会写进 ASS 正文。重新导入时，程序会把「×3」当作普通文字。如果另一条弹幕的原文恰好也是「好耶 ×3」，再次开启 `REPEAT` 时这两条也可能合并。

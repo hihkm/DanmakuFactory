@@ -263,6 +263,11 @@ CONFIG readConfig(const char *const configFileName, const CONFIG defaultConfig)
         {
             configOnfile.saveBlockedPart = strToBool(value);
         }
+        else if (strcmp("showrepeatcount", key) == 0)
+        {
+            toLower(NULL, value);
+            configOnfile.showRepeatCount = !strcmp(value, "true");
+        }
         else if (strcmp("showusernames", key) == 0)
         {
             configOnfile.showUserNames = strToBool(value);
@@ -344,6 +349,7 @@ BOOL writeConfig(const char *const configFileName, const CONFIG newConfig)
     }
 
     // 为防止一次性写入相同的值，此处分开对同一变量赋值输出。
+    fprintf(fptr, "    \"showRepeatCount\": %s,\n", boolToStr(tempStr, newConfigCopy.showRepeatCount));
     fprintf(fptr, "    \"showUsernames\": %s,\n", boolToStr(tempStr, newConfigCopy.showUserNames));
 
     fprintf(fptr,
@@ -536,6 +542,7 @@ void printConfig(CONFIG config)
         printf("true");
     }
 
+    printf("\nShowRepeatCount: %s", config.showRepeatCount ? "true" : "false");
     printf("\nSaveBlocked: ");
     if (config.saveBlockedPart == FALSE)
     {
