@@ -87,6 +87,7 @@ static CONFIG defaultConfig = {
     0,     /* 统计模式 */
     NULL,  /* 弹幕黑名单 */
     FALSE, /* 弹幕黑名单是否启用正则表达式匹配 */
+    FALSE, /* 同屏去重时显示普通弹幕总条数 */
 };
 
 int main(int argc, char **argv)
@@ -749,6 +750,16 @@ int main(int argc, char **argv)
                 }
                 config.saveBlockedPart = returnValue;
 
+                argCnt += 2;
+            }
+            else if (!strcmp("--showrepeatcount", argv[argCnt]))
+            {
+                BOOL returnValue = getArgValBool(argc, argv, argCnt, "ShowRepeatCount");
+                if (returnValue == BOOL_UNDETERMINED)
+                {
+                    return 0;
+                }
+                config.showRepeatCount = returnValue;
                 argCnt += 2;
             }
             else if (!(strcmp("--showusernames", argv[argCnt])))
@@ -1547,6 +1558,8 @@ void printHelpInfo()
            "\n--saveblocked       Specify whether remain the blocked message or not."
            "\n                    If FALSE, the masked message will not remain in the ASS output file."
            "\n                    Available value: TRUE (default), FALSE"
+           "\n--showrepeatcount   Show the group total on the first ordinary ASS danmaku with -b REPEAT."
+           "\n                    Available value: TRUE, FALSE (default)"
            "\n--showusernames     Specify whether show usernames or not."
            "\n                    Available value: TRUE, FALSE (default)"
            "\n--showmsgbox        Specify whether show message box or not."
